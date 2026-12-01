@@ -34,9 +34,47 @@ pub struct Churn {
 
 const MARKER: &str = "@@census ";
 
-/// Reads churn for the files under `root`, optionally only commits newer than `since`
-/// (anything `git log --since` accepts).
-pub fn collect(root: &Path, since: Option<&str>) -> Result<Churn, String> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SinceError {
+    /// git found nothing it could read as a date.
+    Invalid,
+    /// git isn't installed, so the value can't be checked (churn will be skipped anyway).
+    NoGit,
+}
+
+/// Turns a `--since` value into seconds since the Unix epoch with git's own date parser.
+///
+/// `git log --since` accepts anything and silently ignores what it can't read, so the value is
+/// checked with `git config --type=expiry-date`, which uses the same parser but reports when
+/// nothing in the text is a date. The returned timestamp is what [`collect`] then filters on,
+/// so the filter applied is exactly the one that was checked.
+pub fn resolve_since(text: &str) -> Result<u64, SinceError> {
+    let out = Command::new("git")
+        .arg("-c")
+        .arg(format!("census.since={text}"))
+        .args(["config", "--type=expiry-date", "census.since"])
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .map_err(|_| SinceError::NoGit)?;
+    if !out.status.success() {
+        return Err(SinceError::Invalid);
+    }
+    parse_expiry(&String::from_utf8_lossy(&out.stdout)).ok_or(SinceError::Invalid)
+}
+
+/// Reads `git config --type=expiry-date` output. git prints the largest u64 for "now".
+fn parse_expiry(stdout: &str) -> Option<u64> {
+    let ts: u64 = stdout.trim().parse().ok()?;
+    if ts == u64::MAX {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?;
+        return Some(now.as_secs());
+    }
+    Some(ts)
+}
+
+/// Reads churn for the files under `root`, optionally only commits made after `since`
+/// (seconds since the Unix epoch, from [`resolve_since`]; 0 means all history).
+pub fn collect(root: &Path, since: Option<u64>) -> Result<Churn, String> {
     let probe = Command::new("git")
         .arg("-C")
         .arg(root)
@@ -54,8 +92,8 @@ pub fn collect(root: &Path, since: Option<&str>) -> Result<Churn, String> {
         .args(["-c", "core.quotepath=off", "log", "--numstat", "-M", "--no-merges", "--relative"])
         .arg(format!("--format={MARKER}%as"))
         .env("GIT_TERMINAL_PROMPT", "0");
-    if let Some(since) = since {
-        cmd.arg(format!("--since={since}"));
+    if let Some(since) = since.filter(|&s| s > 0) {
+        cmd.arg(format!("--since=@{since}"));
     }
     cmd.args(["--", "."]);
     let out = cmd.output().map_err(|e| format!("could not run git: {e}"))?;
@@ -260,6 +298,29 @@ mod tests {
         assert_eq!(get("a.rs").added, 7);
         assert_eq!(get("b.rs").commits, 2);
         assert_eq!(get("b.rs").added, 5);
+    }
+
+    #[test]
+    fn expiry_output() {
+        assert_eq!(parse_expiry("1790835173\n"), Some(1_790_835_173));
+        assert_eq!(parse_expiry("0\n"), Some(0));
+        assert_eq!(parse_expiry(""), None);
+        assert_eq!(parse_expiry("soon"), None);
+        // "now" comes back as u64::MAX; it becomes the current time.
+        let now = parse_expiry("18446744073709551615").unwrap();
+        assert!(now > 1_700_000_000 && now < u64::MAX);
+    }
+
+    #[test]
+    fn git_rejects_nonsense_dates() {
+        if Command::new("git").arg("--version").output().is_err() {
+            return;
+        }
+        assert_eq!(resolve_since("garbage words"), Err(SinceError::Invalid));
+        assert_eq!(resolve_since(""), Err(SinceError::Invalid));
+        assert!(resolve_since("6 months ago").is_ok());
+        assert!(resolve_since("2026-01-01").is_ok());
+        assert_eq!(resolve_since("never"), Ok(0));
     }
 
     #[test]

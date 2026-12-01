@@ -3,11 +3,22 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use clap::Parser;
+use clap::{Parser, ValueEnum};
 
-use census::{COPYRIGHT, Options, html, term, text};
+use census::term::ColorChoice;
+use census::{COPYRIGHT, Options, display_path, hide_home, html, term, text};
 
 const LONG_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "\nCopyright © 2026 Tiny Moosh Games Inc.");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum ColorArg {
+    /// Colour only when writing to a terminal and NO_COLOR isn't set
+    Auto,
+    /// Always colour, even when piped or redirected (for capturing output)
+    Always,
+    /// Never colour
+    Never,
+}
 
 /// Repository stats: lines by language, largest files, churn.
 #[derive(Parser, Debug)]
@@ -26,7 +37,7 @@ struct Cli {
     top: u16,
 
     /// Only count churn from commits after this date (e.g. "2026-01-01" or "6 months ago")
-    #[arg(long, value_name = "WHEN")]
+    #[arg(long, value_name = "WHEN", conflicts_with = "no_churn")]
     since: Option<String>,
 
     /// Don't read git history
@@ -37,8 +48,12 @@ struct Cli {
     #[arg(long, default_value_t = 0, value_name = "N")]
     threads: usize,
 
-    /// Plain output with no colours (also set by NO_COLOR or when output is piped)
-    #[arg(long)]
+    /// When to use colours
+    #[arg(long, value_enum, value_name = "WHEN", default_value_t = ColorArg::Auto)]
+    color: ColorArg,
+
+    /// Same as --color never
+    #[arg(long, conflicts_with = "color")]
     no_color: bool,
 }
 
@@ -54,27 +69,33 @@ fn main() -> ExitCode {
     let report = match census::run(&opts) {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("census: {e:#}");
+            eprintln!("census: {}", hide_home(&format!("{e:#}")));
             return ExitCode::FAILURE;
         }
     };
 
-    let color = !cli.no_color
-        && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty())
-        && std::io::stdout().is_terminal();
-    // Older Windows consoles need escape-code support switched on; fall back to plain if refused.
+    let choice = match (cli.no_color, cli.color) {
+        (true, _) | (_, ColorArg::Never) => ColorChoice::Never,
+        (_, ColorArg::Always) => ColorChoice::Always,
+        (_, ColorArg::Auto) => ColorChoice::Auto,
+    };
+    let no_color_env = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
+    let term_is_dumb = std::env::var_os("TERM").is_some_and(|v| v == "dumb");
+    let color = choice.resolve(no_color_env, term_is_dumb, std::io::stdout().is_terminal());
+    // Older Windows consoles need escape-code support switched on. In auto mode fall back to
+    // plain text if that's refused; with --color always the codes are written regardless.
     #[cfg(windows)]
-    let color = color && crossterm::ansi_support::supports_ansi();
+    let color = color && (crossterm::ansi_support::supports_ansi() || choice == ColorChoice::Always);
     let mut out = term::render(&report, color);
 
     if let Some(path) = &cli.html {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         let page = html::render(&report, &text::utc_timestamp(now));
         if let Err(e) = std::fs::write(path, page) {
-            eprintln!("census: can't write {}: {e}", path.display());
+            eprintln!("census: can't write {}: {}", display_path(path), hide_home(&e.to_string()));
             return ExitCode::FAILURE;
         }
-        out.push_str(&format!("HTML report written to {}\n", path.display()));
+        out.push_str(&format!("HTML report written to {}\n", display_path(path)));
     }
 
     // Ignore a closed pipe (`census | head`).

@@ -4,15 +4,24 @@ Repository stats from the command line: lines by language, largest files, and ch
 shown as terminal tables plus an optional self-contained HTML report with charts.
 
 ```
-census [PATH] [--html report.html] [--top 10] [--since "6 months ago"] [--no-churn] [--threads N] [--no-color]
+census [PATH] [--html report.html] [--top 10] [--since WHEN] [--no-churn] [--threads N] [--color auto|always|never]
 ```
 
 - **Languages**: files, code, comment and blank lines per language, about 40 languages.
 - **Largest files**: by line count, with size on disk.
 - **Churn**: commits and lines added/deleted per file from `git log`, following renames.
   Needs `git` on the PATH and a git repository; otherwise the section is skipped with a note.
+  `--since` takes any date git understands (`2026-01-01`, `"6 months ago"`, `yesterday`).
+  Text git can't read as a date is rejected with an error instead of being silently ignored,
+  and the output shows the date the filter resolved to.
 - **HTML report**: one file with no external scripts, fonts or images. It has light and dark
   themes, hover tooltips, and a table view of every chart.
+- **Colour**: `--color auto` (the default) colours only a terminal, and not when `NO_COLOR` is set
+  or `TERM=dumb`. `--color always` writes colour codes even when output is piped or redirected,
+  for capturing it, e.g. `census . --color always > census.ansi`. `--color never` and `--no-color`
+  turn colour off.
+- **Privacy**: paths under your home folder are shown as `~` in the terminal, the HTML report and
+  error messages, so the output can be shared or recorded without your user name.
 
 ## How lines are counted
 

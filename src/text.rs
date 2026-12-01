@@ -81,6 +81,19 @@ pub fn utc_timestamp(secs: u64) -> String {
     format!("{y:04}-{m:02}-{d:02} {:02}:{:02} UTC", rem / 3600, (rem % 3600) / 60)
 }
 
+/// Seconds since the Unix epoch as `YYYY-MM-DD` (UTC).
+pub fn utc_date(secs: u64) -> String {
+    let (y, m, d) = civil_from_days((secs / 86_400) as i64);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// True for text shaped like `2026-01-31`.
+pub fn is_iso_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 10
+        && b.iter().enumerate().all(|(i, c)| if i == 4 || i == 7 { *c == b'-' } else { c.is_ascii_digit() })
+}
+
 /// Days since 1970-01-01 to a (year, month, day) date. Howard Hinnant's algorithm.
 fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719_468;
@@ -153,5 +166,14 @@ mod tests {
         assert_eq!(utc_timestamp(0), "1970-01-01 00:00 UTC");
         assert_eq!(utc_timestamp(1_704_067_200), "2024-01-01 00:00 UTC");
         assert_eq!(utc_timestamp(1_709_210_040), "2024-02-29 12:34 UTC");
+        assert_eq!(utc_date(1_709_210_040), "2024-02-29");
+    }
+
+    #[test]
+    fn iso_dates() {
+        assert!(is_iso_date("2026-01-31"));
+        assert!(!is_iso_date("2026-1-31"));
+        assert!(!is_iso_date("6 months ago"));
+        assert!(!is_iso_date("2026/01/31"));
     }
 }

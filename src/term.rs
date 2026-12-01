@@ -13,6 +13,26 @@ const PATH_WIDTH: usize = 56;
 const SHARE_BAR: usize = 16;
 const ACTIVITY_BAR: usize = 12;
 
+/// The `--color` setting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColorChoice {
+    Auto,
+    Always,
+    Never,
+}
+
+impl ColorChoice {
+    /// Whether to colour the output. `Always` and `Never` are explicit and win over everything;
+    /// `Auto` colours only a terminal, and not when `NO_COLOR` is set or `TERM` is `dumb`.
+    pub fn resolve(self, no_color_env: bool, term_is_dumb: bool, is_terminal: bool) -> bool {
+        match self {
+            ColorChoice::Always => true,
+            ColorChoice::Never => false,
+            ColorChoice::Auto => is_terminal && !no_color_env && !term_is_dumb,
+        }
+    }
+}
+
 struct Painter {
     color: bool,
 }
@@ -194,11 +214,17 @@ fn churn(out: &mut String, r: &Report, p: &Painter) {
             truncate_middle(&f.path, PATH_WIDTH),
             thousands(u64::from(f.commits)),
             p.hex(&bar(f64::from(f.commits) / f64::from(max), ACTIVITY_BAR), color),
-            p.hex(&format!("+{}", thousands(f.added)), "#53c556"),
-            p.hex(&format!("−{}", thousands(f.deleted)), "#eb6263"),
+            delta(p, "+", f.added, "#53c556"),
+            delta(p, "−", f.deleted, "#eb6263"),
         ]);
     }
     let _ = writeln!(out, "{t}\n");
+}
+
+/// `+12` / `−3` in the given colour; a zero is dimmed so it doesn't draw the eye.
+fn delta(p: &Painter, sign: &str, n: u64, hex: &str) -> String {
+    let text = format!("{sign}{}", thousands(n));
+    if n == 0 { p.dim(&text) } else { p.hex(&text, hex) }
 }
 
 #[cfg(test)]
@@ -269,6 +295,18 @@ mod tests {
             assert!(out.contains(needle), "missing {needle:?} in:\n{out}");
         }
         assert!(out.contains('╭') && out.contains('╯'));
+    }
+
+    #[test]
+    fn color_choice() {
+        use ColorChoice::*;
+        // (no_color_env, term_is_dumb, is_terminal)
+        assert!(Auto.resolve(false, false, true));
+        assert!(!Auto.resolve(false, false, false), "piped output stays plain in auto mode");
+        assert!(!Auto.resolve(true, false, true), "NO_COLOR turns auto off");
+        assert!(!Auto.resolve(false, true, true), "TERM=dumb turns auto off");
+        assert!(Always.resolve(true, true, false), "always wins over NO_COLOR and pipes");
+        assert!(!Never.resolve(false, false, true));
     }
 
     #[test]

@@ -411,10 +411,10 @@ fn palette_vars(series: &[&str; palette::SLOTS], other: &str) -> String {
 }
 
 const DARK_VARS: &str = "color-scheme:dark;--page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink-2:#9c9c9c;\
---grid:#303030;--axis:#474747;--ring:rgba(255,255,255,.10);--code:#519ced;--comment:#1757ac;--blank:#474747;";
+--grid:#303030;--axis:#474747;--ring:rgba(255,255,255,.10);--code:#257de0;--comment:#cce3fd;--blank:#3d3d3d;";
 
 const LIGHT_VARS: &str = "color-scheme:light;--page:#f9f9f9;--surface:#ffffff;--ink:#191919;--ink-2:#666666;\
---grid:#e7e7e7;--axis:#c2c2c2;--ring:rgba(11,11,11,.10);--code:#1b64be;--comment:#84b9f3;--blank:#d4d4d4;";
+--grid:#e7e7e7;--axis:#c2c2c2;--ring:rgba(11,11,11,.10);--code:#0e3d7e;--comment:#519ced;--blank:#e3e3e3;";
 
 static CSS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     let light = format!("{LIGHT_VARS}{}", palette_vars(&palette::LIGHT, palette::OTHER_LIGHT));
