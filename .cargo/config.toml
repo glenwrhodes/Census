@@ -1,0 +1,5 @@
+# Link the C runtime statically on Windows. Without this, census.exe needs VCRUNTIME140.dll
+# from the Visual C++ Redistributable, which a clean PC may not have (and CI runners always
+# have, so a missing one would only show up on a viewer's machine).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
